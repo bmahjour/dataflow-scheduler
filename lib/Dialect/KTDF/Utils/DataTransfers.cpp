@@ -54,6 +54,7 @@
 
 #include "dataflow-scheduler/Conversion/backend/ScheduleIRToDFIR/KTDFLowToDFIR/DataTransferLowering.h"
 #include "dataflow-scheduler/Dialect/KTDF/KTDF.h"
+#include "dataflow-scheduler/Dialect/KTDF/Utils/Utils.h"
 #include "dataflow-scheduler/Dialect/KTDFArch/KTDFArchAttributes.h"
 #include "dataflow-scheduler/Dialect/KTDPLowering/KTDPLowering.h"
 
@@ -677,27 +678,6 @@ void scheduler::populateKTDPTilingPatterns(mlir::RewritePatternSet& patterns,
 
 namespace {
 
-/// Determines whether @p value is provably a multiple of @p factor .
-[[nodiscard]] auto isMultipleOf(mlir::OpFoldResult value, int64_t factor)
-    -> bool {
-  if (const auto constant = mlir::getConstantIntValue(value); constant) {
-    return *constant % factor == 0;
-  }
-  auto op = llvm::dyn_cast<mlir::Value>(value);
-  if (!op) {
-    return false;
-  }
-  if (auto mul = op.getDefiningOp<mlir::arith::MulIOp>(); mul) {
-    return isMultipleOf(mul.getLhs(), factor) ||
-           isMultipleOf(mul.getRhs(), factor);
-  }
-  if (auto add = op.getDefiningOp<mlir::arith::AddIOp>(); add) {
-    return isMultipleOf(add.getLhs(), factor) &&
-           isMultipleOf(add.getRhs(), factor);
-  }
-  return false;
-}
-
 /// Gives a splat load the readable extent of the view it reads.
 ///
 /// A splat reads one element, so bufferization shapes @p source like the access
@@ -749,7 +729,7 @@ namespace {
   int64_t start = 0;
   if (const auto constant = mlir::getConstantIntValue(offset); constant) {
     start = row_stride ? *constant % *row_stride : *constant;
-  } else if (!row_stride || !isMultipleOf(offset, *row_stride)) {
+  } else if (!row_stride || !mlir::ktdf::isMultipleOf(offset, *row_stride)) {
     return source;
   }
 
